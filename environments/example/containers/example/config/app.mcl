@@ -1,0 +1,79 @@
+# mgmt configuration for web application
+import "fmt"
+import "net/http"
+
+# Application service management
+$service_name = "${app_name}"
+$service_port = ${service_port}
+$health_path = "${health_path}"
+$environment = "${environment}"
+
+# Service definition
+svc "${service_name}" {
+    state => "running",
+    enable => true,
+}
+
+# Configuration file management
+file "/home/app/web-app/.env" {
+    content => template("app-env.tmpl", struct{
+        "environment" => $environment,
+        "port" => $service_port,
+        "log_level" => "info",
+    }),
+    owner => "app",
+    group => "app",
+    mode => "0600",
+}
+
+# Health monitoring
+exec "health-check" {
+    cmd => "/usr/bin/curl -f http://localhost:${service_port}${health_path}",
+    timeout => 30,
+    ifcmd => "/bin/systemctl is-active ${service_name}",
+    watch => svc["${service_name}"],
+}
+
+# Log rotation
+file "/etc/logrotate.d/${service_name}" {
+    content => template("logrotate.tmpl", struct{
+        "service" => $service_name,
+        "logpath" => "/var/log/${service_name}",
+        "user" => "app",
+        "group" => "app",
+    }),
+    mode => "0644",
+}
+
+# Firewall rules (if needed)
+$fw_rules = [
+    "INPUT -p tcp --dport ${service_port} -j ACCEPT",
+]
+
+# Apply firewall rules
+exec "firewall-setup" {
+    cmd => "/bin/bash -c 'for rule in \"${join($fw_rules, "\" \"")}\"; do iptables -I \$rule; done'",
+    ifcmd => "/bin/systemctl is-active ${service_name}",
+    watch => svc["${service_name}"],
+}
+
+# Monitoring integration
+http "metrics-endpoint" {
+    url => "http://localhost:${service_port}/metrics",
+    method => "GET",
+    timeout => 10,
+    watch => svc["${service_name}"],
+}
+
+# Event handling
+event "service-restart" {
+    kind => "svc",
+    uid => "${service_name}",
+    trigger => "systemctl restart ${service_name}",
+}
+
+# Backup configuration
+exec "backup-config" {
+    cmd => "/usr/local/bin/backup-app-config ${service_name}",
+    cron => "0 2 * * *",  # Daily at 2 AM
+}

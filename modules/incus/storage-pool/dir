@@ -1,0 +1,126 @@
+# Storage Pool Module Directory Structure
+
+```
+homelab-infrastructure/
+├── modules/incus/                      # Incus modules
+│   ├── storage/                        # Storage pool module (this module)
+│   │   ├── main.tf                     # Storage pool resources
+│   │   ├── variables.tf                # Variable definitions
+│   │   ├── outputs.tf                  # Output definitions
+│   │   └── README.md                   # Module documentation
+│   ├── volume/                         # Storage volume module (separate)
+│   │   └── ...                         # Volume management
+│   └── bucket/                         # Storage bucket module (separate)
+│       └── ...                         # Object storage buckets
+│
+├── environments/                       # Environment-specific deployments
+│   ├── prod/storage/pools/             # Production storage pools
+│   │   ├── ceph-main/                  # Main cluster Ceph storage (clustered)
+│   │   │   └── terragrunt.hcl
+│   │   ├── vyos-cluster1-node01/       # VyOS cluster 1 node 1 (standalone)
+│   │   │   └── terragrunt.hcl
+│   │   ├── vyos-cluster1-node02/       # VyOS cluster 1 node 2 (standalone)
+│   │   │   └── terragrunt.hcl
+│   │   ├── vyos-cluster2-node01/       # VyOS cluster 2 node 1 (standalone)
+│   │   │   └── terragrunt.hcl
+│   │   ├── vyos-cluster2-node02/       # VyOS cluster 2 node 2 (standalone)
+│   │   │   └── terragrunt.hcl
+│   │   └── monitoring/                 # Monitoring cluster storage
+│   │       └── terragrunt.hcl
+│   │
+│   ├── staging/storage/pools/          # Staging storage pools
+│   │   ├── ceph-staging/
+│   │   │   └── terragrunt.hcl
+│   │   └── local-staging/
+│   │       └── terragrunt.hcl
+│   │
+│   └── dev/storage/pools/              # Development storage pools
+│       ├── local-dev/
+│       │   └── terragrunt.hcl
+│       └── test-pools/                 # Test storage configurations
+│           ├── zfs-test/
+│           │   └── terragrunt.hcl
+│           ├── btrfs-test/
+│           │   └── terragrunt.hcl
+│           └── lvm-test/
+│               └── terragrunt.hcl
+│
+├── common/                             # Shared configurations
+│   ├── storage-pools.hcl               # Common pool settings
+│   ├── backend.hcl                     # State backend config
+│   └── provider.hcl                    # Provider configurations
+│
+└── scripts/                           # Helper scripts
+    ├── deploy-pools.sh                 # Pool deployment script
+    ├── migrate-pools.sh                # Pool migration script
+    └── backup-pools.sh                 # Pool backup script
+```
+
+## Related Modules
+
+### Storage Volume Module
+- **Location**: `modules/incus/volume/`
+- **Purpose**: Manage individual storage volumes within pools
+- **Dependencies**: Requires storage pools to exist first
+
+### Storage Bucket Module  
+- **Location**: `modules/incus/bucket/`
+- **Purpose**: Manage S3-compatible object storage buckets
+- **Dependencies**: Requires storage pools with object storage driver
+
+## Usage Examples
+
+### Deploy Storage Pools Only
+```bash
+# Deploy production pools
+cd environments/prod/storage/pools
+terragrunt run-all apply
+
+# Deploy specific pool
+cd environments/prod/storage/pools/ceph-main
+terragrunt apply
+```
+
+### Integration with Volume Module
+```bash
+# First deploy the pool
+cd environments/prod/storage/pools/ceph-main
+terragrunt apply
+
+# Then deploy volumes in that pool
+cd environments/prod/storage/volumes/ceph-main
+terragrunt apply
+```
+
+## Pool-Focused Features
+
+### Pool Management Only
+- Storage pool creation and configuration
+- Cluster target management for distributed pools
+- Driver-specific optimizations
+- Pool lifecycle management
+
+### Integration Points
+- **Outputs pool information** for consumption by volume/bucket modules
+- **Provides pool dependencies** for proper resource ordering
+- **Exposes pool configurations** for referencing in other modules
+
+## Pool Naming Convention
+
+- **ceph-[cluster]**: Clustered Ceph RBD pools (e.g., ceph-main, ceph-backup)
+- **zfs-[cluster]-[node]**: Standalone ZFS pools (e.g., zfs-vyos1-node01, zfs-vyos2-node02)
+- **local-[environment]**: Local storage pools (e.g., local-dev, local-test)
+- **dir-[environment]**: Directory storage (e.g., dir-dev, dir-test)
+- **object-[purpose]**: Object storage pools (e.g., object-backup, object-media)
+
+## Deployment Patterns
+
+### Clustered Pools (Main Cluster)
+- Uses `cluster_targets` for distributed storage
+- Shared pool across multiple nodes
+- High availability and load balancing
+
+### Standalone Pools (VyOS Clusters)
+- No `cluster_targets` specified
+- Independent storage per node
+- Managed via remotes from management machine

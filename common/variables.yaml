@@ -1,0 +1,47 @@
+# Common variables across all environments
+state_bucket: "homelab-terraform-state"
+b2_region: "us-west-004"
+
+# Cluster configuration
+clusters:
+  main:
+    endpoint: "https://incus-main.homelab.local:8443"
+    nodes: ["node01", "node02", "node03"]
+  vyos1:
+    endpoint: "https://incus-second.homelab.local:8443"
+    nodes: ["node01", "node02"]
+  vyos2:
+    endpoint: "https://incus-third.homelab.local:8443"
+    nodes: ["node01", "node02"]
+
+# Network configuration
+networks:
+  dev:
+    subnet: "192.168.10.0/24"
+    gateway: "192.168.10.1"
+  staging:
+    subnet: "192.168.20.0/24"
+    gateway: "192.168.20.1"
+  prod:
+    subnet: "192.168.30.0/24"
+    gateway: "192.168.30.1"
+
+# Storage configuration
+storage:
+  ceph_pool: "homelab-pool"
+  backup_retention: "30d"
+
+# Resource limits
+limits:
+  dev:
+    instance_limit: "20"
+    memory_limit: "20GB"
+    cpu_limit: "10"
+  staging:
+    instance_limit: "30"
+    memory_limit: "30GB"
+    cpu_limit: "15"
+  prod:
+    instance_limit: "50"
+    memory_limit: "50GB"
+    cpu_limit: "20"

@@ -1,0 +1,397 @@
+# Storage Pool Module Examples and Best Practices
+
+## Deployment Strategy for Your Infrastructure
+
+### Main Cluster (Clustered Storage)
+```bash
+# Deploy the clustered Ceph pool
+cd environments/prod/storage/pools/ceph-main
+terragrunt apply
+```
+
+### VyOS Clusters (Standalone Storage)
+```bash
+# Deploy each VyOS node individually
+cd environments/prod/storage/pools/vyos-cluster1-node01
+terragrunt apply
+
+cd environments/prod/storage/pools/vyos-cluster1-node02  
+terragrunt apply
+
+cd environments/prod/storage/pools/vyos-cluster2-node01
+terragrunt apply
+
+cd environments/prod/storage/pools/vyos-cluster2-node02
+terragrunt apply
+```
+
+### Deploy All Pools
+```bash
+# Deploy all production pools at once
+cd environments/prod/storage/pools
+terragrunt run-all apply
+```
+
+## Architecture Overview
+
+### Main Cluster
+- **Type**: True Incus cluster with shared storage
+- **Storage**: Ceph RBD with clustering targets
+- **Nodes**: 3 servers sharing storage pools
+- **Use Case**: High-availability container workloads
+
+### VyOS Clusters  
+- **Type**: Standalone Incus instances (logical grouping)
+- **Storage**: Local ZFS per node
+- **Nodes**: Each node has independent storage
+- **Use Case**: Network routing with local performance
+
+### Management
+- **Remotes**: Configured on management machine for all instances
+- **Deployment**: Terragrunt from management machine to all targets
+- **Monitoring**: Centralized visibility across all instances
+
+## Advanced Pool Configuration Examples
+
+### High-Performance Ceph Pool
+```hcl
+# environments/prod/storage/pools/ceph-nvme/terragrunt.hcl
+inputs = {
+  pool_name   = "ceph-nvme"
+  driver      = "ceph"
+  project     = "infra"
+  description = "High-performance Ceph pool for databases"
+  
+  driver_config = {
+    "ceph.cluster_name"         = "ceph"
+    "ceph.osd.pool_name"        = "ssd-pool"
+    "ceph.rbd.clone_copy"       = "true"
+    "ceph.rbd.features"         = "layering,exclusive-lock,object-map,fast-diff"
+    "volume.block.mount_options" = "noatime,discard"
+    "volume.size"               = "100GiB"
+  }
+  
+  custom_config = {
+    # Performance optimizations
+    "volume.zfs.block_mode"     = "true"
+    "volume.lvm.stripes"        = "2"
+    "volume.lvm.stripesize"     = "64"
+  }
+  
+  cluster_targets = {
+    "node01" = {
+      config = {
+        "source" = "nvme-pool/node01"
+      }
+    }
+    "node02" = {
+      config = {
+        "source" = "nvme-pool/node02"
+      }
+    }
+    "node03" = {
+      config = {
+        "source" = "nvme-pool/node03"
+      }
+    }
+  }
+}
+```
+
+### ZFS with Compression and Deduplication
+```hcl
+# environments/prod/storage/pools/zfs-archive/terragrunt.hcl
+inputs = {
+  pool_name   = "zfs-archive"
+  driver      = "zfs"
+  project     = "serv"
+  description = "ZFS pool with compression for long-term storage"
+  
+  driver_config = {
+    "zfs.pool_name"             = "tank"
+    "source"                    = "tank/archive"
+    "zfs.clone_copy"            = "true"
+    "volume.zfs.compression"    = "lz4"
+    "volume.zfs.dedup"          = "on"
+    "volume.zfs.recordsize"     = "1M"
+    "volume.zfs.atime"          = "off"
+  }
+  
+  cluster_targets = {
+    "storage01" = {
+      config = {
+        "source" = "tank/archive/storage01"
+      }
+    }
+    "storage02" = {
+      config = {
+        "source" = "tank/archive/storage02"
+      }
+    }
+  }
+}
+```
+
+### LVM Thin Provisioning Pool
+```hcl
+# environments/dev/storage/pools/lvm-thin/terragrunt.hcl
+inputs = {
+  pool_name   = "lvm-thin"
+  driver      = "lvm"
+  project     = "dev"
+  description = "LVM thin provisioning for development"
+  
+  driver_config = {
+    "lvm.vg_name"               = "incus-vg"
+    "lvm.thinpool_name"         = "incus-thin"
+    "source"                    = "/dev/sdb"
+    "lvm.thinpool_metadata_size" = "10GiB"
+    "volume.lvm.stripes"        = "1"
+  }
+}
+```
+
+### Multi-Cluster Pool Access
+```hcl
+# environments/prod/storage/pools/shared-ceph/terragrunt.hcl
+inputs = {
+  pool_name   = "shared-ceph"
+  driver      = "ceph"
+  project     = "network"
+  description = "Shared Ceph access across clusters"
+  
+  driver_config = {
+    "ceph.cluster_name"     = "main-ceph"
+    "ceph.osd.pool_name"    = "shared-pool"
+    "ceph.user.name"        = "shared-user"
+  }
+  
+  cluster_targets = {
+    "main-node01" = {
+      config = {
+        "source" = "main-cluster/node01"
+      }
+    }
+    "vyos-node01" = {
+      config = {
+        "source" = "vyos-cluster/node01"
+      }
+    }
+  }
+}
+```
+
+### Object Storage Pool
+```hcl
+# environments/prod/storage/pools/object-backup/terragrunt.hcl
+inputs = {
+  pool_name   = "object-backup"
+  driver      = "cephobject"
+  project     = "serv"
+  description = "S3-compatible object storage for backups"
+  
+  driver_config = {
+    "cephobject.cluster_name"   = "ceph"
+    "cephobject.user.name"      = "backup-user"
+    "cephobject.user.access_key" = var.s3_access_key
+    "cephobject.user.secret_key" = var.s3_secret_key
+  }
+}
+```
+
+## Storage Pool Strategies by Use Case
+
+### 1. Database Workloads
+- **Driver**: Ceph RBD or ZFS
+- **Features**: High IOPS, low latency
+- **Pool Configuration**: 
+  - Multiple cluster targets for HA
+  - Performance-optimized RBD features
+  - Dedicated OSD pools
+
+### 2. File Storage and Archives
+- **Driver**: ZFS with compression
+- **Features**: Deduplication, snapshots
+- **Pool Configuration**:
+  - Large record sizes (1M+)
+  - Compression (lz4 or gzip)
+  - Automatic snapshot policies
+
+### 3. Container Image Storage
+- **Driver**: Directory or ZFS
+- **Features**: Fast deployment, space efficiency
+- **Pool Configuration**:
+  - Compression enabled
+  - Quotas for space management
+  - Optimized for many small files
+
+### 4. Development Environments
+- **Driver**: Directory or LVM thin
+- **Features**: Rapid provisioning, easy cleanup
+- **Pool Configuration**:
+  - Thin provisioning
+  - Snapshot capabilities
+  - Resource limits
+
+### 5. Object Storage (S3-compatible)
+- **Driver**: CephObject
+- **Features**: REST API access, bucket management
+- **Pool Configuration**:
+  - Multi-user access
+  - Bucket policies
+  - Cross-cluster replication
+
+## Best Practices
+
+### Security
+```hcl
+# Always use security settings
+base_config = {
+  "security.shared"    = "false"
+  "security.shifted"   = "false"
+  "security.idmap"     = "none"
+}
+```
+
+### Performance Optimization
+```hcl
+# Optimize for SSD storage
+driver_config = {
+  "volume.block.mount_options" = "noatime,discard"
+  "volume.block.filesystem"    = "ext4"
+  "volume.zfs.atime"          = "off"
+}
+```
+
+### High Availability
+```hcl
+# Configure for cluster redundancy
+cluster_targets = {
+  "node01" = { config = { "source" = "pool/node01" } }
+  "node02" = { config = { "source" = "pool/node02" } }
+  "node03" = { config = { "source" = "pool/node03" } }
+}
+```
+
+### Resource Management
+```hcl
+# Set appropriate pool limits
+custom_config = {
+  "rsync.bwlimit"        = "50000"  # 50MB/s
+  "volume.size"          = "1TiB"   # Default volume size
+}
+```
+
+## Integration with Volume and Bucket Modules
+
+### Pool → Volume Dependency
+```hcl
+# In volume module terragrunt.hcl
+dependency "storage_pool" {
+  config_path = "../pools/ceph-main"
+}
+
+inputs = {
+  pool_name = dependency.storage_pool.outputs.pool_name
+  # ... volume configuration
+}
+```
+
+### Pool → Bucket Dependency
+```hcl
+# In bucket module terragrunt.hcl
+dependency "object_pool" {
+  config_path = "../pools/object-backup"
+}
+
+inputs = {
+  pool_name = dependency.object_pool.outputs.pool_name
+  # ... bucket configuration
+}
+```
+
+## Troubleshooting
+
+### Common Pool Issues
+
+#### 1. Pool Creation Fails
+```bash
+# Check backend storage
+ceph status              # For Ceph pools
+zpool status            # For ZFS pools
+vgs                     # For LVM pools
+
+# Check Incus pool status
+incus storage list
+incus storage info <pool-name>
+```
+
+#### 2. Cluster Target Issues
+```bash
+# Check cluster membership
+incus cluster list
+incus cluster show <node-name>
+
+# Check target configuration
+incus storage show <pool-name> --target <node-name>
+```
+
+#### 3. Performance Issues
+```bash
+# Monitor pool I/O
+iostat -x 1
+iotop
+
+# Check Ceph pool performance
+ceph osd pool stats
+ceph osd perf
+
+# Check ZFS pool performance
+zpool iostat -v 1
+```
+
+### Pool Validation Commands
+```bash
+# Terragrunt validation
+terragrunt validate
+terragrunt plan
+
+# Pool functionality test
+incus storage volume create <pool-name> test-volume
+incus storage volume delete <pool-name> test-volume
+```
+
+### Recovery Procedures
+
+#### 1. Pool Import
+```bash
+# Import existing pool
+incus storage create <pool-name> <driver> source=<existing-source>
+
+# Import to Terragrunt state
+terragrunt import incus_storage_pool.pool <pool-name>
+```
+
+#### 2. Cluster Recovery
+```bash
+# Re-add cluster targets
+incus storage create <pool-name> <driver> --target <node-name>
+```
+
+## Monitoring Pool Health
+
+### Key Metrics
+- Pool utilization percentage
+- I/O operations per second
+- Backend storage health
+- Cluster target status
+
+### Integration Points
+```bash
+# Export pool metrics for monitoring
+incus storage list --format json | \
+  jq '.[] | {name: .name, driver: .driver, status: .status}'
+
+# Pool status for mgmt monitoring
+incus storage info <pool-name> --format json
+```

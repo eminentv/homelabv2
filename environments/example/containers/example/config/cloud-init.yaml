@@ -1,0 +1,79 @@
+#cloud-config
+hostname: ${hostname}
+fqdn: ${hostname}.${environment}.homelab.local
+
+# Package installation
+packages:
+  - curl
+  - git
+  - nodejs
+  - npm
+  - mgmt
+
+# System configuration
+timezone: UTC
+locale: en_US.UTF-8
+
+# User setup
+users:
+  - name: app
+    shell: /bin/bash
+    sudo: false
+    home: /home/app
+    create_home: true
+
+# File creation
+write_files:
+  - path: /etc/systemd/system/web-app.service
+    content: |
+      [Unit]
+      Description=Web Application
+      After=network.target
+      
+      [Service]
+      Type=simple
+      User=app
+      Group=app
+      WorkingDirectory=/home/app/web-app
+      ExecStart=/usr/bin/npm start
+      Restart=always
+      RestartSec=10
+      Environment=NODE_ENV=production
+      Environment=PORT=3000
+      
+      [Install]
+      WantedBy=multi-user.target
+    permissions: '0644'
+
+  - path: /etc/mgmt/etcd.yaml
+    content: |
+      endpoints:
+        - http://etcd-01.${environment}.homelab.local:2379
+        - http://etcd-02.${environment}.homelab.local:2379
+        - http://etcd-03.${environment}.homelab.local:2379
+      prefix: /mgmt/${environment}/
+    permissions: '0600'
+
+# Commands to run
+runcmd:
+  # Application setup
+  - su - app -c "git clone ${git_repo_url} /home/app/web-app"
+  - su - app -c "cd /home/app/web-app && npm install --production"
+  
+  # mgmt setup
+%{ if mgmt_bootstrap ~}
+  - systemctl enable mgmt
+  - systemctl start mgmt
+%{ endif ~}
+  
+  # Service setup
+  - systemctl daemon-reload
+  - systemctl enable web-app
+  - systemctl start web-app
+  
+  # Health check
+  - sleep 30
+  - curl -f http://localhost:3000/health || exit 1
+
+# Final message
+final_message: "Web application deployed successfully on ${hostname}"
